@@ -326,7 +326,7 @@
       "internal_id": "",
       "mfg": "",
       "mpn": "",
-      "sch_revision": "v1.0"
+      "sch_revision": "v1.1"
     },
     "layer_pairs": [],
     "layer_presets": [],
@@ -803,7 +803,7 @@
         "uuid": "2c588408-32da-424d-a43f-d1ecf098f060"
       }
     ],
-    "used_designators": "RPM1,LDO1,TP1-14,USB1,KEY1-2,C1-13,SW1-3,U1-6,#FLG1-5,R1-26,Q1-2,D1-2,#PWR1-56,J1-3,LOAD1",
+    "used_designators": "RPM1,LDO1,USB1,TP1-14,KEY1-2,C1-13,SW1-3,U1-6,R1-26,#FLG1-5,Q1-2,D1-2,#PWR1-56,J1-3,LOAD1",
     "variants": []
   },
   "sheets": [
