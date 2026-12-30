@@ -414,6 +414,36 @@ class Calibration(unittest.TestCase):
             self.show_code(board)
             self.asked('black', 0, 'empty')
 
+    def test_services_partly_listed_once_is_tried_again(self):
+        board = fakeboard.FakeBoard()
+        board.partly_listed = 1
+        with fakeboard.installed(board):
+            self.start(white=0, black=1)
+            self.show_code(board)
+            self.asked('black', 0, 'empty')
+
+    def test_a_board_open_in_another_program_is_taken_once_free(self):
+        board = fakeboard.FakeBoard()
+        board.held = True
+        with fakeboard.installed(board):
+            self.start(white=0, black=1)
+            self.until(lambda: 'another program' in self.load['note'], 'the note')
+            board.held = False
+            self.show_code(board)
+            self.assertEqual(self.load['note'], '')
+            self.asked('black', 0, 'empty')
+
+    def test_a_board_without_the_console_is_offered_not_hidden(self):
+        board = fakeboard.FakeBoard()
+        board.partly_listed = loadcal.CONNECT_TRIES
+        with fakeboard.installed(board):
+            self.start(white=0, black=1)
+            self.until(lambda: self.load['phase'] == 'scanning' and self.load['enter'], 'the offer')
+            self.assertIn('no console over Bluetooth', self.load['message'])
+            self.cal.act(self.load['step'], 'next')
+            self.show_code(board)
+            self.asked('black', 0, 'empty')
+
     def test_calibrate_again_while_launching(self):
         board = fakeboard.FakeBoard()
         with fakeboard.installed(board):

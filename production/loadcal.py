@@ -191,7 +191,6 @@ class LoadCal:
         self.tone = 0
         self.known = {}               # address -> why it isn't taken by itself (done, or it didn't
                                       #   connect): only when no other shows up, and Enter is pressed
-        self.ignored = set()          # addresses without the console: never taken
         self.partial = {}             # address -> readings of a board whose connection dropped
         self.con = None
         self.diag = False
@@ -366,7 +365,7 @@ class LoadCal:
         while True:
             found = await self._find()
             self.known.pop(found.address, None)
-            self._set(phase='connecting', enter=None, board={'address': found.address, 'rssi': found.rssi}, title='Connecting',
+            self._set(phase='connecting', enter=None, note='', board={'address': found.address, 'rssi': found.rssi}, title='Connecting',
                       message=f'BX Tacho {found.address}, signal {found.rssi} dBm')
             con = self.link.BleConsole(found)
             self.con = con
@@ -377,14 +376,17 @@ class LoadCal:
                 if locked:
                     await self._unlock(con)
                 return found.address
-            except self.link.NoConsole as e:
-                self._log(f'{found.address}: {e}; left alone')
-                self.ignored.add(found.address)
-            except self._lost() as e:
+            except self.link.InUse as e:   # connected there, so not advertising: heard again once let go
+                self._log(f'{found.address}: {e}')
+                self._tone('note')
+                self._set(note=f'{found.address} was found, but {e}. Close that program (Chrome, if the web '
+                               'app was used), then switch the board off and on.')
+            except (*self._lost(), self.link.NoConsole) as e:
+                # NoConsole too: tried again, and offered rather than hidden
                 n = tries[found.address] = tries.get(found.address, 0) + 1
                 self._log(f'{found.address}: {e}' + ('; left alone' if n == CONNECT_TRIES else ''))
                 if n >= CONNECT_TRIES:
-                    self.known[found.address] = f'BX Tacho {found.address} did not connect ({e})'
+                    self.known[found.address] = f'{found.address} did not connect ({e})'
             await self._disconnect()
             await asyncio.sleep(RETRY_PAUSE_S)
 
@@ -393,7 +395,7 @@ class LoadCal:
         heard = {}
         self._question(phase='scanning', board=None, enter=None, title='Looking for a BX Tacho',
                        message='Switch one on: the first that shows up is taken.')
-        scan = asyncio.ensure_future(self.link.scan(set(self.known) | self.ignored,
+        scan = asyncio.ensure_future(self.link.scan(set(self.known),
                                                     lambda f: heard.__setitem__(f.address, f)))
         offered = None
         start = time.monotonic()
@@ -402,7 +404,7 @@ class LoadCal:
                 await asyncio.wait({scan}, timeout=0.1)
                 if scan.done():
                     return scan.result()
-                near = [f for a, f in heard.items() if a in self.known]
+                near = list(heard.values())
                 if offered is None and near and time.monotonic() - start > KNOWN_AFTER_S:
                     offered = max(near, key=lambda f: f.rssi)
                     self._question(enter='Calibrate it again', title='Only a board you had already',

@@ -215,8 +215,10 @@ PC and a webcam. **Enter** does each next step:
 
 1. **Start**, then switch on a BX Tacho: the first one that shows up is taken.
    One done since the tool started isn't taken by itself: if no other shows up
-   within 2 seconds, the page offers it, and Enter calibrates it again. A real
-   Battle Pass, or a firmware without the console, is never taken.
+   within 2 seconds, the page offers it, and Enter calibrates it again. One
+   that doesn't connect, or shows no console (a real Battle Pass, or an old
+   firmware), is tried 3 times, then offered the same way.
+   Disconnect the web app first: a board can be open in one program at a time.
 2. **Show its display to the camera.** The 6-digit code is read from the
    picture (it can be typed instead) and unlocks the console. A misread code is
    refused and a new one shown. The pictures go only from the page to the tool

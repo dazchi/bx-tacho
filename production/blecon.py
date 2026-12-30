@@ -11,6 +11,7 @@ control character once BX Tacho is ready for the next.
 import asyncio
 import codecs
 import re
+import sys
 from dataclasses import dataclass
 
 from bleak import BleakClient, BleakScanner
@@ -40,7 +41,12 @@ class LinkLost(RuntimeError):
 
 
 class NoConsole(RuntimeError):
-    """It has the name, but not the console: a Battle Pass, or an old firmware"""
+    """It has the name, but the console isn't among its services: a Battle Pass,
+    or an old firmware"""
+
+
+class InUse(RuntimeError):
+    """Another program on this PC has its console open, for itself only (Windows)"""
 
 
 @dataclass
@@ -69,11 +75,57 @@ async def scan(skip=(), skipped=lambda found: None):
         return await first
 
 
+async def open_shared(client, address):
+    """Windows: when something else has a board's services open, bleak is refused
+    (it asks for them alone) and only leaves them out of its list. Chrome opens
+    them to be shared, and may keep them after its tab is closed. So open the
+    console to be shared too, and add it to the client's services. Returns the
+    Windows device, to be closed after the client, or None: it has no console."""
+    if sys.platform != 'win32':
+        return None
+    from bleak.assigned_numbers import gatt_char_props_to_strs
+    from bleak.backends.characteristic import BleakGATTCharacteristic
+    from bleak.backends.service import BleakGATTService
+    from winrt.windows.devices.bluetooth import BluetoothLEDevice
+    from winrt.windows.devices.bluetooth.genericattributeprofile import (
+        GattCommunicationStatus, GattOpenStatus, GattSharingMode)
+    device = await BluetoothLEDevice.from_bluetooth_address_async(int(address.replace(':', ''), 16))
+    if device is None:
+        return None
+    added = False
+    try:
+        for s in (await device.get_gatt_services_async()).services or ():
+            if added or str(s.uuid) != SERVICE:
+                s.close()
+                continue
+            opened = await s.open_async(GattSharingMode.SHARED_READ_AND_WRITE)
+            if opened not in (GattOpenStatus.SUCCESS, GattOpenStatus.ALREADY_OPENED):
+                s.close()
+                raise InUse('another program on this PC has it open')
+            chars = await s.get_characteristics_async()
+            if chars.status != GattCommunicationStatus.SUCCESS:
+                s.close()
+                raise LinkLost('its console could not be read')
+            service = BleakGATTService(s, s.attribute_handle, str(s.uuid))
+            client.services.add_service(service)    # closed by the client, when it disconnects
+            for c in chars.characteristics:
+                client.services.add_characteristic(BleakGATTCharacteristic(
+                    c, c.attribute_handle, str(c.uuid), list(gatt_char_props_to_strs(c.characteristic_properties)),
+                    lambda: WRITE_CHUNK, service))
+            added = True
+    finally:
+        if not added:
+            device.close()
+    return device if added else None
+
+
 class BleConsole:
     """One connection. `gone` is set when it drops."""
 
     def __init__(self, found):
         self.gone = asyncio.Event()
+        self._address = found.address
+        self._shared = None       # from open_shared()
         self.info = {}            # version, address (from reading TX)
         self._events = asyncio.Queue()   # READY or CODE, or None: gone
         self._text = ''
@@ -104,7 +156,10 @@ class BleConsole:
         try:
             await self._client.connect()
             if self._client.services.get_service(SERVICE) is None:
-                raise NoConsole('it has no console over Bluetooth')
+                self._shared = await open_shared(self._client, self._address)
+            if self._client.services.get_service(SERVICE) is None:
+                found = ', '.join(s.uuid[:8] for s in self._client.services) or 'none'
+                raise NoConsole(f'no console over Bluetooth among its services: {found}')
             words = bytes(await self._client.read_gatt_char(TX)).decode('utf-8', 'replace').split(' ')
             self.info = {'version': words[1] if len(words) > 1 else None,
                          'address': next((w for w in words if RE_ADDRESS.match(w)), None)}
@@ -161,3 +216,6 @@ class BleConsole:
             await asyncio.wait_for(self._client.disconnect(), CLOSE_TIMEOUT_S)
         except (BleakError, OSError, asyncio.TimeoutError):
             pass
+        if self._shared:
+            self._shared.close()
+            self._shared = None

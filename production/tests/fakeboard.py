@@ -23,6 +23,8 @@ class FakeBoard:
     def __init__(self, serial='20D5C2000001', address='20:D5:C2:00:00:03', console=True, uid='0' * 31 + '1'):
         self.serial, self.address, self.console, self.uid = serial, address, console, uid
         self.on = True
+        self.held = False             # another program has it open, for itself only
+        self.partly_listed = 0        # the next connections that find only some of its services
         self.code = None              # on its display
         self.unlocked = False
         self.mode = 'run'
@@ -100,6 +102,15 @@ class FakeBoard:
         return f"Unknown command '{a[0]}'. Type 'help' for the list.\n"
 
 
+class Services(list):
+    def __init__(self, console):
+        super().__init__(SimpleNamespace(uuid=u) for u in
+                         ['00001800-0000-1000-8000-00805f9b34fb'] + [blecon.SERVICE] * bool(console))
+
+    def get_service(self, uuid):
+        return next((s for s in self if s.uuid == uuid), None)
+
+
 class FakeClient:
     """bleak's BleakClient"""
     delay = 0.002                     # for each answer
@@ -111,13 +122,15 @@ class FakeClient:
 
     @property
     def services(self):
-        return SimpleNamespace(get_service=lambda uuid: uuid if self.board.console else None)
+        return self.found
 
     async def connect(self):
         await asyncio.sleep(self.delay)
         if not self.board.on:
             raise blecon.BleakError('not found')
         self.connected = True
+        self.found = Services(self.board.console and not self.board.partly_listed and not self.board.held)
+        self.board.partly_listed = max(0, self.board.partly_listed - 1)
         self.board.client = self
         self.board.unlocked, self.board.code = False, None
 
@@ -188,12 +201,16 @@ def installed(*boards):
         async def __aexit__(self, *_):
             self.task.cancel()
 
-    was = blecon.BleakScanner, blecon.BleakClient
-    blecon.BleakScanner, blecon.BleakClient = Scanner, FakeClient
+    async def shared(client, address):
+        if client.board.held:
+            raise blecon.InUse('another program on this PC has it open')
+
+    was = blecon.BleakScanner, blecon.BleakClient, blecon.open_shared
+    blecon.BleakScanner, blecon.BleakClient, blecon.open_shared = Scanner, FakeClient, shared
     try:
         yield
     finally:
-        blecon.BleakScanner, blecon.BleakClient = was
+        blecon.BleakScanner, blecon.BleakClient, blecon.open_shared = was
 
 
 def code_picture(code, width=420, height=480, scale=3, turned=False):
