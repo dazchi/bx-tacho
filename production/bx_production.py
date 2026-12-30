@@ -12,7 +12,8 @@ Then it asks for the next board. A local web page shows what it's doing.
     python bx_production.py --release v2.5.0
     python bx_production.py --firmware my-merged.bin
 
-Needs esptool and pyserial (requirements.txt; both come with ESP-IDF).
+Needs esptool and pyserial (requirements.txt; both come with ESP-IDF); the
+Load calibration tab also bleak and OpenCV.
 """
 
 import argparse
@@ -47,6 +48,7 @@ except ImportError:
     certifi = None
 
 import boarddb
+import loadcal
 import vbatcal
 
 HERE = Path(__file__).resolve().parent
@@ -283,8 +285,9 @@ class State:
             # calibration, nothing is flashed; diag: the Diagnose tab, a board
             # plugged in goes into diag mode and its LOAD_SENSE readings are
             # shown; batt: Battery % tab, boards on USB are watched until
-            # charged, then their battery percentage calibration is started.
-            # Changed only while all are idle.
+            # charged, then their battery percentage calibration is started;
+            # load: Load calibration tab, over Bluetooth (loadcal.py). Changed
+            # only while all are idle.
             'mode': 'flash',
             # Off: boards plugged in are left alone, even in flash or update mode,
             # so a board already calibrated (or a customer's) isn't erased or
@@ -334,6 +337,7 @@ class State:
             },
             # Battery % tab: every board on USB, and the ones started this session
             'batt': {'boards': [], 'started_count': 0},
+            'load': loadcal.initial(),   # Load calibration tab
             'log': [],
         }
 
@@ -897,6 +901,8 @@ def select_release(state, tag):
 
 
 MAX_UPLOAD = 4 << 20
+MAX_FRAME = 8 << 20   # a camera picture (Load calibration tab)
+LOAD_STOP_S = 6       # on Ctrl+C, for a board being calibrated to leave diag mode
 
 
 def select_local(state, filename, data):
@@ -1273,7 +1279,7 @@ def batt_again(state, key):
 
 
 MODE_NAMES = {'flash': 'flash', 'update': 'firmware update', 'cal': 'VBAT calibration', 'diag': 'diagnose',
-              'batt': 'battery percentage calibration'}
+              'batt': 'battery percentage calibration', 'load': 'load calibration over Bluetooth'}
 
 
 def set_mode(state, mode):
@@ -1291,6 +1297,8 @@ def set_mode(state, mode):
             return 'finish the board being flashed first (unplug it)'
         if state.data['cal']['phase'] == 'running':
             return 'a calibration is running'
+        if state.data['load']['running']:
+            return 'a load calibration is running: stop it first'
         state.data['mode'] = mode
         state.update(mode=mode, auto_flash=False)
     state.log(f'mode: {MODE_NAMES[mode]}')
@@ -1339,7 +1347,20 @@ def start_cal(state):
 
 # ---------------------------------------------------------------- web page
 
-def make_handler(state, db_path):
+def record_load_cal(state, db_path):
+    """For LoadCal: saves a finished board, with what its `status` said"""
+    def record(ids, status, result, detail):
+        try:
+            boarddb.save_load_cal(db_path, ids, result, detail)
+        except boarddb.NoUniqueId as e:
+            return str(e)
+        boarddb.save_board_state(db_path, ids['unique_id'], parse_board_state(status))
+        refresh_counts(state, db_path)
+        return None
+    return record
+
+
+def make_handler(state, db_path, load_cal):
     page = (HERE / 'index.html').read_bytes()
 
     class Handler(BaseHTTPRequestHandler):
@@ -1418,6 +1439,11 @@ def make_handler(state, db_path):
                 else:
                     why = select_local(state, (q.get('name') or ['image.bin'])[0], self.rfile.read(length))
                 return self.answer(why, {})
+            if self.path == '/load/frame':
+                # The Load calibration tab's camera, while a board shows its code
+                length = int(self.headers.get('Content-Length') or 0)
+                data = self.rfile.read(length)
+                return self.answer(None, load_cal.frame(data if length <= MAX_FRAME else b''))
             try:
                 body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
             except ValueError:
@@ -1435,6 +1461,14 @@ def make_handler(state, db_path):
                 why = diag_led(state, str(body.get('led')))
             elif self.path == '/batt/again':
                 why = batt_again(state, str(body.get('key')))
+            elif self.path == '/load/start':
+                why = load_cal.start(body.get('white'), body.get('black'), body.get('clear_history'))
+            elif self.path == '/load/act':
+                why = load_cal.act(body.get('step'), body.get('action'))
+            elif self.path == '/load/code':
+                why = load_cal.enter_code(body.get('code'))
+            elif self.path == '/load/stop':
+                why = load_cal.stop()
             elif self.path == '/db/board':
                 # The customer columns, edited on the Database tab
                 try:
@@ -1540,7 +1574,10 @@ def main():
     threading.Thread(target=diag_worker, args=(state,), daemon=True).start()
     threading.Thread(target=batt_worker, args=(state, db_path), daemon=True).start()
 
-    server = ThreadingHTTPServer(('127.0.0.1', args.port), make_handler(state, db_path))
+    load_cal = loadcal.LoadCal(state, sys.modules[__name__], record_load_cal(state, db_path))
+    threading.Thread(target=load_cal.run, daemon=True).start()
+
+    server = ThreadingHTTPServer(('127.0.0.1', args.port), make_handler(state, db_path, load_cal))
     url = f'http://127.0.0.1:{args.port}/'
     print(f'open {url}  (Ctrl+C to quit)')
     if not args.no_browser:
@@ -1548,7 +1585,8 @@ def main():
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        pass
+        # A board being calibrated: out of diag mode, where it measures no launches
+        load_cal.stop(wait=LOAD_STOP_S)
 
 
 if __name__ == '__main__':

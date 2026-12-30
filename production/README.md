@@ -205,6 +205,51 @@ boards armed but still plugged in.
 whose CHRG pull-up is too weak (R7 100 kΩ instead of 4.7 kΩ) never shows
 charged, so it is never armed.
 
+## Load calibration
+
+The **Load calibration** tab calibrates the load sensor on several launchers
+and checks that launches are measured, over Bluetooth only: no USB cable, and
+Bluetooth is tested along the way. It needs the packages `bleak` and
+`opencv-python-headless` (`pip install -r requirements.txt`), Bluetooth on this
+PC and a webcam. **Enter** does each next step:
+
+1. **Start**, then switch on a BX Tacho: the first one that shows up is taken.
+   One done since the tool started isn't taken by itself: if no other shows up
+   within 2 seconds, the page offers it, and Enter calibrates it again. A real
+   Battle Pass, or a firmware without the console, is never taken.
+2. **Show its display to the camera.** The 6-digit code is read from the
+   picture (it can be typed instead) and unlocks the console. A misread code is
+   refused and a new one shown. The pictures go only from the page to the tool
+   on this PC, and aren't kept.
+3. For each white launcher, then each black one: **without a bey**, then **with
+   a bey**. The page shows the reading live; each level is the average of 5
+   readings. Readings that move by more than 30 mV, or a bey that reads less than
+   25 mV above empty (not attached?), aren't taken. **Measure the previous one
+   again** goes back. The number of launchers is set below (1 white and 2 black
+   at first, 0 to 8; kept in this browser).
+4. One setting per colour that fits all of its launchers is worked out as in the
+   web app's **Several launchers** guide, saved, and read back. If none fits,
+   that colour is measured again; little margin gives a warning.
+5. **Launch** with a black launcher, then with a white one. Each must be
+   measured, and on that colour's settings: keep the bey on a white launcher for
+   3 seconds first, until the page says white. The page draws the launch: the RPM
+   of each revolution over time, when the load sensor saw the release (dashed
+   line), and edges the firmware dropped as false (red marks). Enter takes it if
+   the curve looks right; launching again replaces it. **Calibrate again** goes
+   back to step 3 and measures every launcher anew. **This board fails** records
+   a failure, also when no RPM comes.
+
+The board goes back to normal mode after step 4, and on **Stop** or a failure.
+If the connection drops, its readings are kept: Enter connects again and
+carries on (until then it stays in diag mode). The test launches are in its
+shot history, unless **clear the shot history** is ticked, which wipes all of
+it. The result is recorded in the [database](#database); a board not in it yet
+is added.
+
+On macOS, allow Bluetooth for the terminal the tool runs in when asked.
+
+Tests, without a board: `python -m unittest discover -s tests`.
+
 ## Database
 
 Everything goes to one SQLite file, `production.db` in the folder you run the
@@ -224,6 +269,7 @@ recorded: it fails with that reason (all ESP32-C3 v0.4 have one).
 | `batt_cal`, `batt_curve` | whether the battery percentage curve was measured (`cal batt`): 1, or 0 for the rough default; and its line from `status` |
 | `black_load_empty_mv`, `black_load_loaded_mv`, `black_rpm_thr_mv` (and `white_...`) | each launcher's load sensor calibration (`cal load`; empty: not calibrated) and RPM threshold |
 | `board_read_at` | when the last two rows were read from the board (Database tab); all of them are cleared by a flash, which erases them |
+| `load_cal_at`, `load_cal_result`, `load_cal_detail` | the guided load calibration (Load calibration tab): PASS (saved, and a launch measured on each colour) or FAIL, and each launcher's readings, the settings and the launches with their curves as JSON; cleared by a flash |
 | `customer_name`, `customer_contact`, `warranty_since`, `notes` | entered by hand on the Database tab; kept when the board is flashed or calibrated again. `warranty_since` is a date (YYYY-MM-DD) |
 | `updated_at` | the last change |
 
@@ -237,18 +283,23 @@ exports the table. The tab only shows data: the mode stays as it was, so with
 automatic flashing (or update) on, a board plugged in meanwhile is still
 written.
 
-**Black span check.** A board whose black launcher calibration is narrow
-(loaded − empty under 50 mV, `BLACK_SPAN_MIN_MV` in `index.html`) shows its
-**Black load** in red, with the reason on hover and in its details; the count
-is under the table, and searching `low-span` lists them. Every board is
-calibrated on the same set of launchers with the web app's "Several
-launchers" guide, which saves two thirds of the room between their highest
-empty and lowest loaded readings, so a span narrower than the other boards'
-is the board: a less sensitive ITR8307, or one tilted or sitting too high. It
-leaves less margin for a customer's launcher that reads differently. Reseat
-or reflow the ITR8307 and calibrate again. (A board calibrated on one
-launcher has a wider span, about 90 mV: the check only compares boards
-calibrated the same way.)
+**Black span check.** A board on which a bey changes the black load reading
+too little shows its **Black load** in red, with the reason on hover and in its
+details; the count is under the table, and searching `low-span` lists them.
+Usually it's the ITR8307: weak, tilted or sitting too high. Reseat or reflow it
+and calibrate again.
+
+- Done on the Load calibration tab: each black launcher's own readings (with a
+  bey minus without), at least 60 mV on the narrowest (`BLACK_SPAN_MIN_MV` in
+  `loadcal.py`; the tab warns too). The saved setting isn't used: it is squeezed
+  to fit all launchers, so it is narrow when they differ, on a good board too.
+- Others: the saved setting, at least 50 mV (`SAVED_SPAN_MIN_MV` in
+  `index.html`), which only compares boards calibrated on the same launchers.
+
+**Impossible RPM.** A test launch over 15000 rpm (`MAX_LAUNCH_RPM` in
+`loadcal.py`) means false edges from the RPM sensor. The Load calibration tab
+doesn't take it; a board recorded with one shows **CHECK RPM** instead of its
+result (search `bad-rpm`): take it again on that tab.
 
 **Delete…** in a board's details removes its row, after a second step that
 names the board (and what goes with it: customer, calibration, notes) and

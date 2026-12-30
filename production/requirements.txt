@@ -1,3 +1,5 @@
 esptool>=5.0
 pyserial>=3.5
 certifi   # HTTPS to GitHub with python.org's Python on macOS
+bleak>=1.0                    # Load calibration tab: Bluetooth
+opencv-python-headless>=4.8   # Load calibration tab: reads the code on the display

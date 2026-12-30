@@ -182,6 +182,57 @@
   .pct { display: inline-block; width: 60px; height: 8px; border-radius: 4px; background: var(--line);
     vertical-align: middle; margin-right: 6px; overflow: hidden; }
   .pct i { display: block; height: 100%; background: var(--ok); }
+  .load-top { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+  @media (max-width: 900px) { .load-top { grid-template-columns: minmax(0, 1fr); } }
+  .status[data-phase="ask"] h2 { color: var(--wait); }
+  .status[data-phase="busy"] { background: var(--busy-soft); border-color: var(--busy); }
+  .status[data-phase="busy"] h2 { color: var(--busy); }
+  .status p.load-note { margin-top: 12px; color: var(--bad); font-weight: 600; }
+  .status p.load-note:empty { display: none; }
+  #load-status { min-height: 330px; }
+  #load-status > p:first-of-type { font-size: 1.15rem; color: var(--ink); }
+  .load-live { margin-top: 14px; font: 700 2.4rem/1.1 var(--mono); min-height: 2.7rem; }
+  .load-live small { font: 400 0.95rem system-ui, sans-serif; color: var(--muted); margin-left: 10px; }
+  .load-actions { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-top: 18px; }
+  .load-actions .start { margin-top: 0; }
+  .load-actions .start kbd { font: 600 0.8rem var(--mono); border: 1px solid currentColor; border-radius: 5px;
+    padding: 1px 7px; margin-left: 8px; opacity: 0.85; }
+  .plain { font: inherit; font-size: 0.9rem; font-weight: 600; padding: 8px 14px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+  .plain.danger { color: var(--bad); border-color: var(--bad); }
+  .plain[hidden], .load-code[hidden], .load-actions .start[hidden] { display: none; }
+  .load-code { display: flex; gap: 8px; align-items: center; margin-top: 14px; flex-wrap: wrap; }
+  .load-code input { font: 600 1.1rem var(--mono); letter-spacing: 0.12em; width: 11ch; padding: 6px 8px;
+    border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+  .cam { position: relative; background: #000; border-radius: 10px; overflow: hidden; aspect-ratio: 16 / 9; }
+  .cam video, .cam canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .cam-info { margin: 8px 0 0; font-size: 0.9rem; color: var(--muted); min-height: 1.5em; }
+  .cam-info.bad { color: var(--bad); }
+  .cam-info.ok { color: var(--ok); font-weight: 600; }
+  .load-set { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; }
+  .load-set input[type="number"] { font: inherit; width: 4.2em; padding: 5px 8px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+  .load-set select { font: inherit; max-width: 100%; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--ink); }
+  #load-table td.now { color: var(--busy); font-weight: 700; }
+  #load-table td.got { color: var(--ok); font-weight: 700; }
+  .curves { display: grid; gap: 8px 24px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); }
+  .curves figure { margin: 0; min-width: 0; }
+  .curves figcaption { font-size: 0.9rem; color: var(--muted); }
+  .curves figcaption b { color: var(--ink); font-size: 1rem; }
+  .curves figcaption .bad { color: var(--bad); font-weight: 600; }
+  .curves svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+  .curves text { fill: var(--muted); font: 12px system-ui, "Segoe UI", sans-serif; }
+  .curves .grid line { stroke: var(--line); }
+  .curves .line { fill: none; stroke: var(--wait); stroke-width: 2; stroke-linejoin: round; }
+  .curves .dot { fill: var(--wait); }
+  .curves .release { stroke: var(--ok); stroke-width: 1.5; stroke-dasharray: 5 4; }
+  .curves .release-text { fill: var(--ok); }
+  .curves .dropped { stroke: var(--bad); stroke-width: 2; }
+  .curves .at { fill: var(--surface); stroke: var(--wait); stroke-width: 2; }
+  .curves .at-text { fill: var(--ink); font-weight: 600; paint-order: stroke; stroke: var(--surface); stroke-width: 4px; }
+  #load-warn { margin: 10px 0 0; padding-left: 1.2em; color: var(--busy); }
+  #load-warn:empty { display: none; }
 </style>
 </head>
 <body>
@@ -197,6 +248,7 @@
     <button role="tab" id="tab-cal" data-mode="cal" aria-selected="false">VBAT calibration</button>
     <button role="tab" id="tab-diag" data-mode="diag" aria-selected="false">Diagnose</button>
     <button role="tab" id="tab-batt" data-mode="batt" aria-selected="false">Battery %</button>
+    <button role="tab" id="tab-load" data-mode="load" aria-selected="false">Load calibration</button>
     <button role="tab" id="tab-db" aria-selected="false">Database</button>
   </nav>
   <p class="tab-error" id="tab-error"></p>
@@ -352,6 +404,58 @@
         never shows charged may have the CHRG pull-up too weak (R7 4.7 kΩ). Leaving this tab cancels the calibration
         of boards still plugged in.</p>
     </section>
+  </div>
+
+  <div class="view" id="view-load" hidden>
+    <div class="load-top">
+      <div class="status" id="load-status" data-phase="off">
+        <h2 id="load-title"></h2>
+        <p id="load-message"></p>
+        <p class="load-note" id="load-note"></p>
+        <form class="load-code" id="load-code" hidden>
+          <label for="load-code-input">or type it</label>
+          <input id="load-code-input" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="123 456">
+          <button class="plain" type="submit">Send</button>
+        </form>
+        <div class="load-live" id="load-live"></div>
+        <div class="load-actions">
+          <button class="start" id="load-enter"><span id="load-enter-text">Start</span><kbd>Enter</kbd></button>
+          <button class="plain" id="load-back" hidden>Measure the previous one again</button>
+          <button class="plain" id="load-redo" hidden>Calibrate again</button>
+          <button class="plain danger" id="load-fail" hidden></button>
+          <button class="plain" id="load-stop" hidden>Stop</button>
+        </div>
+      </div>
+      <section id="load-cam">
+        <div class="cam"><video id="cam-video" autoplay muted playsinline></video><canvas id="cam-overlay"></canvas></div>
+        <p class="cam-info" id="cam-info"></p>
+        <div class="load-set"><label>Camera <select id="cam-select"></select></label></div>
+      </section>
+      <!-- In the camera's place while launching, and until the next board -->
+      <section id="load-curves" hidden>
+        <h3>RPM over the launch</h3>
+        <div class="curves" id="load-curve-list"></div>
+      </section>
+    </div>
+
+    <section>
+      <div class="load-set">
+        <label>White launchers <input type="number" id="load-n-white" min="0" max="8" step="1"></label>
+        <label>Black launchers <input type="number" id="load-n-black" min="0" max="8" step="1"></label>
+        <label><input type="checkbox" id="load-clear"> clear the shot history after the test launches</label>
+      </div>
+    </section>
+
+    <section>
+      <h3 id="load-board">Readings</h3>
+      <div class="table"><table id="load-table">
+        <thead><tr><th>Launcher</th><th>Without a bey</th><th>With a bey</th><th>Saved (empty / loaded)</th>
+          <th>Released below / loaded above</th><th>Launch</th></tr></thead>
+        <tbody id="load-rows"></tbody>
+      </table></div>
+      <ul id="load-warn"></ul>
+    </section>
+    <div class="counts"><div class="count"><b id="load-session">0</b><span>calibrated and launched this session</span></div></div>
   </div>
 
   <div class="view" id="view-db" hidden>
@@ -606,6 +710,7 @@ const DB_COLS = [
   ['batt_cal', 'Batt %', false, battCal],
   ['black_load_empty_mv', 'Black load', true, (v, r) => load(r, 'black')],
   ['white_load_empty_mv', 'White load', true, (v, r) => load(r, 'white')],
+  ['load_cal_result', 'Load cal'],
   ['notes', 'Notes', false, null, 'clip'],
 ];
 const DETAIL_LABELS = {
@@ -619,38 +724,72 @@ const DETAIL_LABELS = {
   black_load_loaded_mv: 'Black: loaded', black_rpm_thr_mv: 'Black: RPM threshold',
   white_load_empty_mv: 'White: load empty', white_load_loaded_mv: 'White: loaded',
   white_rpm_thr_mv: 'White: RPM threshold', board_read_at: 'Read from the board', updated_at: 'Last change',
+  load_cal_at: 'Load calibration', load_cal_result: 'Load calibration result', load_cal_detail: 'Launchers and launches',
 };
 // Read from the board on the Database tab ('status'); empty: not read since it was flashed
 function battCal(v) { return v === null || v === undefined ? '' : (v ? 'calibrated' : 'default'); }
 
-// Production check: the black launcher's span (loaded - empty). Every board is
-// calibrated on the same set of launchers with the web app's "Several
-// launchers" guide, which saves two thirds of the room between their highest
-// empty and lowest loaded readings. So a span narrower than the other boards'
-// is the board, not the launchers: a less sensitive ITR8307, or one tilted or
-// sitting too high. It leaves less margin for a customer's launcher that reads
-// differently (re-learning needs 25 mV of it). Spans from 16 Nov 2026, with
-// the guide: 48-67 mV (before, from one launcher, about 90 mV).
-const BLACK_SPAN_MIN_MV = 50;
+// Production checks. The limits for boards done on the Load calibration tab are
+// the tool's (loadcal.py, BLACK_SPAN_MIN_MV and MAX_LAUNCH_RPM).
+const limits = () => lastState.load.limits;
+function loadCal(r) {
+  try { return JSON.parse(r.load_cal_detail) || {}; } catch { return {}; }
+}
+
+// The black load sensor: how much a bey changes its reading. A board done on the
+// Load calibration tab has each launcher's own readings: the narrowest counts.
+// Others have only the setting saved. With the web app's "Several launchers"
+// guide that is two thirds of the room between all launchers' readings, so its
+// limit is lower (first batch: 48-67 mV; from one launcher, about 90 mV).
+const SAVED_SPAN_MIN_MV = 50;
 const LOW_SPAN_WORD = 'low-span';   // what the search finds them by
 function blackSpan(r) {
+  const own = (loadCal(r).rows?.black || []).filter((x) => Number.isFinite(x.empty) && Number.isFinite(x.loaded))
+    .map((x) => x.loaded - x.empty);
+  if (own.length) return { mv: Math.min(...own), min: limits().black_span_mv, own: true };
   const e = r.black_load_empty_mv, l = r.black_load_loaded_mv;
-  return e === null || e === undefined || l === null || l === undefined ? null : l - e;
+  return Number.isFinite(e) && Number.isFinite(l) ? { mv: l - e, min: SAVED_SPAN_MIN_MV, own: false } : null;
 }
 function blackSpanLow(r) {
-  const span = blackSpan(r);
-  return span !== null && span < BLACK_SPAN_MIN_MV;
+  const s = blackSpan(r);
+  return !!s && s.mv < s.min;
 }
 function blackSpanNote(r) {
-  return `black span ${blackSpan(r)} mV, under ${BLACK_SPAN_MIN_MV} mV: narrow for the launcher set, `
+  const s = blackSpan(r);
+  return (s.own ? `a bey changes the reading by only ${s.mv} mV on a black launcher, under ${s.min} mV: `
+    : `black span ${s.mv} mV, under ${s.min} mV: narrow for the launcher set, `)
     + "check the ITR8307's seating (tilt, height), then calibrate black again";
+}
+
+// Test launches recorded with an RPM nobody reaches: false edges, so launch again
+const BAD_RPM_WORD = 'bad-rpm';
+function badLaunches(r) {
+  return Object.entries(loadCal(r).launches || {}).filter(([, l]) => l.rpm > limits().rpm);
+}
+function badRpmNote(r) {
+  return badLaunches(r).map(([c, l]) => `${c} launch of ${l.rpm} rpm`).join(', ')
+    + ' is impossible: the RPM sensor saw false edges. Test its launches again';
 }
 function load(r, l) {
   if (r[l + '_rpm_thr_mv'] === null || r[l + '_rpm_thr_mv'] === undefined) return '';
   return r[l + '_load_empty_mv'] === null ? 'not calibrated'
     : `${r[l + '_load_empty_mv']} / ${r[l + '_load_loaded_mv']} mV`;
 }
+// What the Load calibration tab measured: "white 1: 490 / 690 mV; ...; launches: black 5400 rpm"
+function loadDetail(text) {
+  let d;
+  try { d = JSON.parse(text); } catch { return ''; }
+  const out = [];
+  for (const [c, rows] of Object.entries(d.rows || {})) {
+    rows.forEach((r, i) => out.push(`${c} ${i + 1}: ${r.empty ?? '–'} / ${r.loaded ?? '–'} mV`));
+  }
+  const launches = Object.entries(d.launches || {}).map(([c, l]) => `${c} ${l.rpm} rpm`);
+  if (launches.length) out.push(`launches: ${launches.join(', ')}`);
+  if (d.reason) out.push(d.reason);
+  return out.join('; ');
+}
 const DETAIL_FORMAT = {
+  load_cal_at: when, load_cal_detail: loadDetail,
   flashed_at: when, fw_update_at: when, cal_at: when, updated_at: when, cal_gain: gain, cal_offset_mv: mv,
   cal_max_fit_error_mv: mv, cal_ppk2_offset_mv: mv, batt_cal: battCal, board_read_at: when,
   black_load_empty_mv: mv, black_load_loaded_mv: mv, black_rpm_thr_mv: mv,
@@ -691,8 +830,8 @@ function renderDb() {
 
   const words = $('db-search').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   let rows = db.rows.filter((r) => {
-    const text = db.columns.filter((c) => c !== 'cal_detail').map((c) => r[c] ?? '').join(' ').toLowerCase()
-      + (blackSpanLow(r) ? ` ${LOW_SPAN_WORD}` : '');
+    const text = db.columns.filter((c) => c !== 'cal_detail' && c !== 'load_cal_detail').map((c) => r[c] ?? '').join(' ').toLowerCase()
+      + (blackSpanLow(r) ? ` ${LOW_SPAN_WORD}` : '') + (badLaunches(r).length ? ` ${BAD_RPM_WORD}` : '');
     return words.every((w) => text.includes(w));
   });
   if (dbSort) {
@@ -713,7 +852,7 @@ function renderDb() {
     tr.setAttribute('aria-selected', String(r.unique_id === dbSelected));
     tr.dataset.uid = r.unique_id;
     for (const [key, , mono, fmt, cls] of DB_COLS) {
-      const td = key === 'cal_result' ? result(r[key]) : cell(fmt ? fmt(r[key], r) : String(r[key] ?? ''), mono);
+      const td = key === 'cal_result' || key === 'load_cal_result' ? result(r[key]) : cell(fmt ? fmt(r[key], r) : String(r[key] ?? ''), mono);
       if (cls) {
         td.classList.add(cls);
         td.title = r[key] || '';
@@ -721,6 +860,11 @@ function renderDb() {
       if (key === 'black_load_empty_mv' && blackSpanLow(r)) {
         td.classList.add('fail');
         td.title = blackSpanNote(r);
+      }
+      if (key === 'load_cal_result' && badLaunches(r).length) {
+        td.textContent = 'CHECK RPM';
+        td.className = 'fail';
+        td.title = badRpmNote(r);
       }
       tr.append(td);
     }
@@ -739,9 +883,11 @@ function renderDb() {
   const calibrated = db.rows.filter((r) => r.cal_at).length;
   const failed = db.rows.filter((r) => r.cal_result === 'FAIL').length;
   const lowSpan = db.rows.filter(blackSpanLow).length;
+  const badRpm = db.rows.filter((r) => badLaunches(r).length).length;
   $('db-info').textContent = `${words.length ? `${rows.length} of ` : ''}${db.rows.length} boards · `
     + `${calibrated} calibrated${failed ? ` (${failed} FAIL)` : ''}`
-    + (lowSpan ? ` · ${lowSpan} with a black span under ${BLACK_SPAN_MIN_MV} mV (search "${LOW_SPAN_WORD}")` : '')
+    + (lowSpan ? ` · ${lowSpan} with a narrow black span (search "${LOW_SPAN_WORD}")` : '')
+    + (badRpm ? ` · ${badRpm} with an impossible RPM (search "${BAD_RPM_WORD}")` : '')
     + ` · ${db.db}`;
   renderDetail(db.rows.find((r) => r.unique_id === dbSelected));
 }
@@ -762,9 +908,14 @@ function renderDetail(r) {
   }
   if (blackSpan(r) !== null) {
     const dd = Object.assign(document.createElement('dd'),
-                             { textContent: blackSpanLow(r) ? blackSpanNote(r) : `${blackSpan(r)} mV` });
+                             { textContent: blackSpanLow(r) ? blackSpanNote(r)
+                               : `${blackSpan(r).mv} mV${blackSpan(r).own ? ' (the narrowest launcher)' : ' (saved setting)'}` });
     if (blackSpanLow(r)) dd.className = 'bad';
     ids.append(Object.assign(document.createElement('dt'), { textContent: 'Black: span' }), dd);
+  }
+  if (badLaunches(r).length) {
+    ids.append(Object.assign(document.createElement('dt'), { textContent: 'Test launches' }),
+               Object.assign(document.createElement('dd'), { textContent: badRpmNote(r), className: 'bad' }));
   }
   let detail = null;
   try { detail = r.cal_detail ? JSON.parse(r.cal_detail) : null; } catch { /* left out */ }
@@ -1065,7 +1216,7 @@ setInterval(loadReleases, 5 * 60 * 1000);
 
 function render(s) {
   lastState = s;
-  for (const mode of ['flash', 'update', 'cal', 'diag', 'batt']) {
+  for (const mode of ['flash', 'update', 'cal', 'diag', 'batt', 'load']) {
     $(`tab-${mode}`).setAttribute('aria-selected', String(!browsing && s.mode === mode));
   }
   const upd = s.mode === 'update';
@@ -1073,6 +1224,7 @@ function render(s) {
   $('view-cal').hidden = browsing || s.mode !== 'cal';
   $('view-diag').hidden = browsing || s.mode !== 'diag';
   $('view-batt').hidden = browsing || s.mode !== 'batt';
+  $('view-load').hidden = browsing || s.mode !== 'load';
   $('tab-db').setAttribute('aria-selected', String(browsing));
   $('view-db').hidden = !browsing;
   $('db-mode').textContent = !browsing ? ''
@@ -1086,6 +1238,7 @@ function render(s) {
   renderCal(s);
   renderDiag(s);
   renderBatt(s);
+  renderLoad(s);
 
   $('fw').innerHTML = '';
   $('fw').append('Firmware ', Object.assign(document.createElement('code'), { textContent: s.firmware.version }),
@@ -1406,6 +1559,350 @@ function renderBatt(s) {
     tr.append(cell(r.serial, true), cell(r.port || '', true), cell(r.power || ''), cell(mv(r.vbat), true), pct,
               state, msg, act);
     body.append(tr);
+  }
+}
+
+// ---- Load calibration tab: over Bluetooth (loadcal.py), the code read by the camera
+const LOAD_BUSY = ['scanning', 'connecting', 'saving'];
+const LOAD_KEY = 'bxt-load';     // the settings, kept in this browser
+const FRAME_EVERY_MS = 150;      // between camera pictures, once the last one is answered
+const FRAME_QUALITY = 0.9;
+let loadTone = null;
+let camStream = null;
+let camWanted = false;
+let camFailed = '';
+
+const loadSet = { white: 1, black: 2, clear: false, camera: '' };
+try { Object.assign(loadSet, JSON.parse(localStorage.getItem(LOAD_KEY)) || {}); } catch { /* defaults */ }
+$('load-n-white').value = loadSet.white;
+$('load-n-black').value = loadSet.black;
+$('load-clear').checked = loadSet.clear;
+function keepLoadSet() {
+  Object.assign(loadSet, { white: Number($('load-n-white').value), black: Number($('load-n-black').value),
+                           clear: $('load-clear').checked });
+  try { localStorage.setItem(LOAD_KEY, JSON.stringify(loadSet)); } catch { /* this visit only */ }
+}
+for (const id of ['load-n-white', 'load-n-black', 'load-clear']) {
+  $(id).addEventListener('change', () => { keepLoadSet(); if (lastState) renderLoad(lastState); });
+}
+
+// One short tone: a level was taken (high), or look at the page (low)
+function tick(f) {
+  if (!$('sound').checked) return;
+  try {
+    const c = audio();
+    if (c.state === 'suspended') c.resume();
+    const o = c.createOscillator(), g = c.createGain();
+    o.frequency.value = f;
+    g.gain.value = 0.15;
+    o.connect(g).connect(c.destination);
+    o.start();
+    o.stop(c.currentTime + 0.12);
+  } catch { /* no audio */ }
+}
+
+const loadShown = () => !!lastState && lastState.mode === 'load' && !browsing;
+
+function renderLoad(s) {
+  const d = s.load;
+  if (loadTone !== null && d.tone[0] !== loadTone) {
+    const kind = d.tone[1];
+    if (kind === 'ok' || kind === 'bad') beep(kind === 'ok');
+    else tick(kind === 'step' ? 1175 : 330);
+  }
+  loadTone = d.tone[0];
+  const shown = loadShown();
+  if (shown !== camWanted) {
+    camWanted = shown;
+    if (shown) startCamera(); else stopCamera();
+  }
+  if (!shown) return;
+
+  const phase = d.phase;
+  $('load-status').dataset.phase = { idle: 'off', done: 'done', failed: 'failed' }[phase]
+    || ((LOAD_BUSY.includes(phase) && !d.enter) || (phase === 'measure' && !d.enter) ? 'busy' : 'ask');
+  const missing = d.missing || d.camera_missing;
+  $('load-title').textContent = phase === 'idle' && !d.title ? 'Load calibration over Bluetooth' : d.title;
+  $('load-message').textContent = phase === 'idle' && !d.message
+    ? 'Press Enter, then switch on a BX Tacho (no USB cable needed): the first one that shows up is taken.' : d.message;
+  $('load-note').textContent = d.note || (missing
+    ? `Python package missing (${missing}): run pip install -r requirements.txt, then restart the tool` : '');
+
+  const live = $('load-live');
+  live.textContent = '';
+  const small = (t) => Object.assign(document.createElement('small'), { textContent: t });
+  if (phase === 'measure' && d.live !== null) live.append(`${d.live} mV`, small('now'));
+  if (phase === 'launch' && d.live) {
+    live.append(d.live.loaded ? 'LOADED' : 'EMPTY', small(`BX Tacho takes this for a ${d.live.launcher} launcher`
+      + (d.live.mv === null ? '' : ` · ${d.live.mv} mV`)));
+  }
+
+  const enter = !d.running ? (phase === 'done' ? 'Next board' : phase === 'failed' ? (d.result ? 'Next board' : 'Try again') : 'Start')
+    : d.enter;
+  $('load-enter').hidden = !enter;
+  $('load-enter-text').textContent = enter || '';
+  $('load-back').hidden = !d.back;
+  $('load-redo').hidden = !d.redo;
+  $('load-fail').hidden = !d.fail;
+  $('load-fail').textContent = d.fail || '';
+  $('load-stop').hidden = !d.running;
+  if ($('load-code').hidden !== (phase !== 'code')) {
+    $('load-code').hidden = phase !== 'code';
+    $('load-code-input').value = '';
+  }
+  for (const id of ['load-n-white', 'load-n-black', 'load-clear']) $(id).disabled = d.running;
+  $('load-session').textContent = d.session_count;
+
+  const b = d.board;
+  $('load-board').textContent = b ? ['Board', b.serial || b.address, b.firmware].filter(Boolean).join(' · ') : 'Readings';
+  const body = $('load-rows');
+  body.innerHTML = '';
+  for (const c of ['white', 'black']) {
+    const n = d.running || d.rows ? (d.rows ? d.rows[c].length : d.config[c]) : loadSet[c];
+    for (let i = 0; i < n; i++) {
+      const tr = document.createElement('tr');
+      const row = d.rows ? d.rows[c][i] : {};
+      tr.append(cell(n > 1 ? `${c} ${i + 1}` : c));
+      for (const what of ['empty', 'loaded']) {
+        const now = d.at && d.at[0] === c && d.at[1] === i && d.at[2] === what;
+        const td = cell(now ? 'now' : mv(row[what]), true);
+        if (now) td.classList.add('now');
+        else if (Number.isFinite(row[what])) td.classList.add('got');
+        tr.append(td);
+      }
+      if (i === 0) {
+        const set = d.settings[c], shot = d.launches[c];
+        const wait = d.at && d.at[0] === c && d.at[2] === 'launch';
+        const last = [cell(set ? `${set.empty} / ${set.loaded} mV` : '', true),
+                      cell(set ? `${set.released} / ${set.loaded_at} mV` : '', true),
+                      cell(shot ? `${shot.rpm} rpm` : wait ? 'now' : '', true)];
+        if (shot) last[2].classList.add('got');
+        else if (wait) last[2].classList.add('now');
+        for (const td of last) td.rowSpan = n;
+        tr.append(...last);
+      }
+      body.append(tr);
+    }
+  }
+  drawCurves(d.traces);
+  $('load-warn').innerHTML = '';
+  for (const w of d.warnings) $('load-warn').append(Object.assign(document.createElement('li'), { textContent: w }));
+}
+
+// ---- the launches' curves: RPM of each revolution over time, the release the
+// load sensor saw, and the edges the firmware dropped as false
+const CURVE_ORDER = ['white', 'black'];   // the newest on top: black is launched first
+let curvesKey = '';
+
+function svgEl(name, attrs, parent, text) {
+  const n = document.createElementNS('http://www.w3.org/2000/svg', name);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  if (text !== undefined) n.textContent = text;
+  if (parent) parent.append(n);
+  return n;
+}
+
+// 1, 2 or 5 x 10^n, for about `ticks` steps
+function curveStep(range, ticks) {
+  const raw = Math.max(range, 1) / ticks, mag = 10 ** Math.floor(Math.log10(raw));
+  return [1, 2, 5, 10].map((k) => k * mag).find((s) => s >= raw);
+}
+
+function drawCurves(traces) {
+  const shown = CURVE_ORDER.filter((c) => traces[c]);
+  $('load-curves').hidden = !shown.length;
+  $('load-cam').hidden = !!shown.length;
+  const key = JSON.stringify(traces);
+  if (key === curvesKey) return;   // keep what the pointer shows
+  curvesKey = key;
+  // The same scale for both, to compare them
+  const rpmMax = Math.max(1, ...shown.flatMap((c) => traces[c].points.map((p) => p[1])));
+  $('load-curve-list').replaceChildren(...shown.map((c) => curveFigure(c, traces[c], rpmMax)));
+}
+
+function curveFigure(colour, tr, rpmMax) {
+  const fig = document.createElement('figure');
+  const cap = document.createElement('figcaption');
+  const span = (text, cls) => Object.assign(document.createElement('span'), { textContent: text, className: cls || '' });
+  cap.append(Object.assign(document.createElement('b'), { textContent: `${colour} launcher: ${tr.rpm} rpm` }));
+  fig.append(cap);
+  const pts = tr.points;
+  if (!pts.length) {
+    cap.append(' · ', span('no curve: BX Tacho gave no revolutions for this launch', 'bad'));
+    return fig;
+  }
+  const n = tr.dropped.length;
+  cap.append(` · ${pts.length} revolutions · `,
+    tr.release === null ? span('release not seen by the load sensor', 'bad') : span(`release at ${tr.release} ms`), ' · ',
+    span(`${n} edge${n === 1 ? '' : 's'} dropped`, n ? 'bad' : ''), tr.cut ? ' · only its beginning' : '');
+
+  const W = 560, H = 260, m = { l: 52, r: 14, t: 22, b: 40 };
+  const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `RPM over time, ${colour} launcher` });
+  fig.append(svg);
+  const yStep = curveStep(rpmMax, 4), yTop = Math.ceil(rpmMax * 1.02 / yStep) * yStep;
+  const xEnd = Math.max(pts[pts.length - 1][0], tr.release || 0, ...tr.dropped);
+  const x = (t) => m.l + t / xEnd * (W - m.l - m.r);
+  const y = (v) => H - m.b - v / yTop * (H - m.t - m.b);
+  const grid = svgEl('g', { class: 'grid' }, svg);
+  for (let v = 0; v <= yTop; v += yStep) {
+    svgEl('line', { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v) }, grid);
+    svgEl('text', { x: m.l - 7, y: y(v) + 4, 'text-anchor': 'end' }, grid, v.toLocaleString('en'));
+  }
+  const xStep = curveStep(xEnd, 6);
+  for (let t = 0; t <= xEnd; t += xStep) svgEl('text', { x: x(t), y: H - m.b + 17, 'text-anchor': 'middle' }, grid, t);
+  svgEl('text', { x: (m.l + W - m.r) / 2, y: H - 6, 'text-anchor': 'middle' }, grid, 'ms since the first edge');
+  svgEl('text', { x: m.l - 7, y: 12, 'text-anchor': 'end' }, grid, 'rpm');
+  if (tr.release !== null) {
+    const at = x(tr.release), right = at > W * 0.75;
+    svgEl('line', { class: 'release', x1: at, x2: at, y1: m.t - 6, y2: H - m.b }, svg);
+    svgEl('text', { class: 'release-text', x: at + (right ? -5 : 5), y: m.t - 8, 'text-anchor': right ? 'end' : 'start' }, svg, 'release');
+  }
+  for (const t of tr.dropped) {
+    svgEl('title', {}, svgEl('line', { class: 'dropped', x1: x(t), x2: x(t), y1: H - m.b, y2: H - m.b - 14 }, svg),
+          `edge dropped at ${t} ms`);
+  }
+  svgEl('polyline', { class: 'line', points: pts.map(([t, v]) => `${x(t).toFixed(1)},${y(v).toFixed(1)}`).join(' ') }, svg);
+  for (const [t, v] of pts) svgEl('circle', { class: 'dot', cx: x(t), cy: y(v), r: 2.5 }, svg);
+
+  // The nearest revolution's values under the pointer
+  const at = svgEl('g', { visibility: 'hidden' }, svg);
+  const ring = svgEl('circle', { class: 'at', r: 4.5 }, at);
+  const label = svgEl('text', { class: 'at-text' }, at);
+  svg.addEventListener('pointermove', (e) => {
+    const px = (e.clientX - svg.getBoundingClientRect().left) / svg.clientWidth * W;
+    const [t, v] = pts.reduce((a, b) => (Math.abs(x(b[0]) - px) < Math.abs(x(a[0]) - px) ? b : a));
+    const right = x(t) > W * 0.6;
+    ring.setAttribute('cx', x(t));
+    ring.setAttribute('cy', y(v));
+    label.setAttribute('x', x(t) + (right ? -9 : 9));
+    label.setAttribute('y', Math.max(m.t + 6, y(v) - 9));
+    label.setAttribute('text-anchor', right ? 'end' : 'start');
+    label.textContent = `${v} rpm at ${t} ms`;
+    at.setAttribute('visibility', 'visible');
+  });
+  svg.addEventListener('pointerleave', () => at.setAttribute('visibility', 'hidden'));
+  return fig;
+}
+
+function loadEnter() {
+  const d = lastState && lastState.load;
+  if (!d) return;
+  if (!d.running) {
+    keepLoadSet();
+    post('/load/start', { white: loadSet.white, black: loadSet.black, clear_history: loadSet.clear });
+  } else if (d.enter) {
+    post('/load/act', { step: d.step, action: 'next' });
+  }
+}
+const loadAct = (action) => post('/load/act', { step: lastState.load.step, action });
+$('load-enter').addEventListener('click', loadEnter);
+$('load-back').addEventListener('click', () => loadAct('back'));
+$('load-redo').addEventListener('click', () => loadAct('redo'));
+$('load-fail').addEventListener('click', () => loadAct('fail'));
+$('load-stop').addEventListener('click', () => post('/load/stop'));
+$('load-code').addEventListener('submit', (e) => {
+  e.preventDefault();
+  post('/load/code', { code: $('load-code-input').value });
+});
+// Enter anywhere on the tab goes on, but not while typing a code or on another button
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.repeat || !loadShown()) return;
+  const at = document.activeElement;
+  if (at && at.closest('#load-code, .tabs, select')) return;
+  if (at && at.matches('button') && at.id !== 'load-enter' && !at.hidden && at.offsetParent) return;
+  e.preventDefault();
+  loadEnter();
+});
+
+function camSay(text, cls) {
+  $('cam-info').textContent = text;
+  $('cam-info').className = `cam-info ${cls || ''}`;
+}
+
+async function startCamera() {
+  camFailed = '';
+  camSay('Starting the camera…');
+  try {
+    const video = { width: { ideal: 1280 }, height: { ideal: 720 } };
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: loadSet.camera ? { ...video, deviceId: { exact: loadSet.camera } } : video });
+    } catch (e) {
+      if (!loadSet.camera || e.name === 'NotAllowedError') throw e;
+      stream = await navigator.mediaDevices.getUserMedia({ video });   // the one chosen before isn't there
+    }
+    if (!camWanted) {   // left the tab meanwhile
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
+    camStream = stream;
+    $('cam-video').srcObject = stream;
+    const id = stream.getVideoTracks()[0].getSettings().deviceId;
+    const cams = (await navigator.mediaDevices.enumerateDevices()).filter((x) => x.kind === 'videoinput');
+    $('cam-select').innerHTML = '';
+    cams.forEach((x, i) => $('cam-select').append(new Option(x.label || `Camera ${i + 1}`, x.deviceId, false, x.deviceId === id)));
+    camSay('');
+    camLoop(stream);
+  } catch (e) {
+    camFailed = e.name === 'NotAllowedError' ? 'The browser may not use the camera: allow it for this page (icon beside the address).'
+      : e.name === 'NotReadableError' ? 'The camera is in use by another program.'
+      : e.name === 'NotFoundError' ? 'No camera found.' : `Camera: ${e.message || e.name}`;
+    camSay(`${camFailed} The code can be typed instead.`, 'bad');
+  }
+}
+
+function stopCamera() {
+  camStream?.getTracks().forEach((t) => t.stop());
+  camStream = null;
+  $('cam-video').srcObject = null;
+}
+$('cam-select').addEventListener('change', () => {
+  loadSet.camera = $('cam-select').value;
+  keepLoadSet();
+  stopCamera();
+  startCamera();
+});
+
+// While BX Tacho shows a code: one picture after another to the tool, and a
+// frame around the code it finds. Pictures stay on this PC and aren't kept.
+async function camLoop(stream) {
+  const video = $('cam-video');
+  const shot = document.createElement('canvas');
+  const over = $('cam-overlay');
+  while (camStream === stream) {
+    await new Promise((r) => setTimeout(r, FRAME_EVERY_MS));
+    const g = over.getContext('2d');
+    if (!lastState || lastState.load.phase !== 'code' || !video.videoWidth) {
+      g.clearRect(0, 0, over.width, over.height);
+      if (!camFailed && camStream === stream) camSay('');
+      continue;
+    }
+    shot.width = video.videoWidth;
+    shot.height = video.videoHeight;
+    shot.getContext('2d').drawImage(video, 0, 0);
+    const blob = await new Promise((r) => shot.toBlob(r, 'image/jpeg', FRAME_QUALITY));
+    let r;
+    try {
+      r = await (await fetch('/load/frame', { method: 'POST', body: blob })).json();
+    } catch {
+      continue;   // the tool is gone: the page says so elsewhere
+    }
+    if (camStream !== stream) return;
+    over.width = shot.width;
+    over.height = shot.height;
+    if (r.code) {
+      g.strokeStyle = '#4fc483';
+      g.lineWidth = Math.max(2, shot.width / 250);
+      g.beginPath();
+      r.corners.forEach(([x, y], i) => (i ? g.lineTo(x * over.width, y * over.height) : g.moveTo(x * over.width, y * over.height)));
+      g.closePath();
+      g.stroke();
+      camSay(`Reads ${r.code.slice(0, 3)} ${r.code.slice(3)}`, 'ok');
+    } else {
+      camSay(r.error && lastState.load.phase === 'code' ? r.error : 'Looking for the code: the display sharp, and at least a fifth of the picture wide.',
+             r.error ? 'bad' : '');
+    }
   }
 }
 
